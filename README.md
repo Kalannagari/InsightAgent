@@ -4,6 +4,10 @@ Ask questions about Brazilian e-commerce data and uploaded reports. InsightAgent
 
 ![A live question and its cited result in the analyst workspace](docs/demo.gif)
 
+## How a question becomes an answer
+
+The planner chooses SQL, document search, both tools or a direct response. For a question about the slowest state and its customer reviews, PostgreSQL calculates the state first. Document search then retrieves comments from that state. The workspace shows the result with separate citations for the calculation and the passages. [Architecture diagrams and full project flow](docs/architecture.md)
+
 ## Run locally
 
 Install Docker Desktop with Linux containers (or Docker Engine with Compose), Python 3.11+ and Git. Start Docker, then run these commands from the repository root.
