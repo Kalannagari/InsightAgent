@@ -4,7 +4,8 @@ from uuid import uuid5, NAMESPACE_URL
 from sqlalchemy import text
 from app.db.session import engine
 from app.retrieval.loaders import pages, chunks
-from app.llm.ollama_client import embed
+from app.retrieval.embedder import embed
+from app.config import settings
 
 
 async def documents() -> list[dict]:
@@ -32,7 +33,11 @@ async def ingest(name: str, raw: bytes, strategy: str) -> dict:
                 text("SELECT count(*) FROM app.chunks WHERE document_id=:id"), {"id": ident}
             )
             return dict(document_id=ident, chunks=count, status="already_exists")
-        entries = [(page, chunk) for page, body in pages(name, raw) for chunk in chunks(body, strategy)]
+        entries = [
+            (page, chunk)
+            for page, body in pages(name, raw)
+            for chunk in chunks(body, strategy, settings().chunk_words, settings().chunk_overlap)
+        ]
         if not entries:
             raise ValueError("Document has no readable text")
         for i in range(0, len(entries), 64):

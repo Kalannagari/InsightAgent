@@ -1,9 +1,8 @@
-import json
 import re
-from sqlalchemy import text
-from app.db.session import engine
+from app.db.search import ranked
 from pathlib import Path
-from app.llm.ollama_client import embed, OllamaClient
+from app.llm.ollama_client import OllamaClient
+from app.retrieval.embedder import embed
 from app.retrieval.reranker import rerank
 
 
@@ -34,26 +33,7 @@ async def search_documents(
     filters = filters or {}
     if set(filters) - {"document_id", "strategy", "source"}:
         raise ValueError("Unknown metadata filter")
-    prefix = "SELECT c.id::text ref_id,c.body passage,c.page,d.title label,'doc' type FROM app.chunks c JOIN app.documents d ON d.id=c.document_id WHERE true"
-    params = {"vec": json.dumps((await embed([query]))[0]), "query": query}
-    for key, col in {"document_id": "d.id::text", "strategy": "d.strategy", "source": "d.title"}.items():
-        if key in filters:
-            prefix += f" AND {col}=:{key}"
-            params[key] = filters[key]
-    async with engine().connect() as db:
-        vector = await db.execute(
-            text(prefix + " ORDER BY c.embedding <=> CAST(:vec AS vector),c.id LIMIT 20"), params
-        )
-        rankings = [[dict(r) for r in vector.mappings()]]
-        if hybrid:
-            keyword = await db.execute(
-                text(
-                    prefix
-                    + " AND c.tsv @@ plainto_tsquery('simple',:query) ORDER BY ts_rank_cd(c.tsv,plainto_tsquery('simple',:query)) DESC,c.id LIMIT 20"
-                ),
-                params,
-            )
-            rankings.append([dict(r) for r in keyword.mappings()])
+    rankings = await ranked(query, (await embed([query]))[0], filters, hybrid)
     candidates = [
         r
         for r in fuse(rankings)

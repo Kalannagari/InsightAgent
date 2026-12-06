@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
-from statistics import mean
+from statistics import mean, median
+from math import ceil
 from time import perf_counter
 from uuid import uuid4
 from sqlalchemy import text
@@ -48,7 +49,10 @@ async def run_eval(kind, config, owner):
                 config.get("reranker"),
             )
             output = [p["ref_id"] for p in passages]
-            scores = retrieval(output, set(item["relevant_chunk_ids"]))
+            if item.get("type") == "unanswerable":
+                scores = {"empty_retrieval": float(not output)}
+            else:
+                scores = retrieval(output, set(item["relevant_chunk_ids"]))
         else:
             output = (
                 await analyze_single(item["question"], OllamaClient(), str(uuid4()))
@@ -76,6 +80,8 @@ async def run_eval(kind, config, owner):
                         item["reference_answer"].casefold() in output["answer"].casefold()
                     ),
                 }
+        if kind != "retrieval":
+            scores.update(tokens=output["tokens"], cost=output["cost"])
         records.append(
             dict(
                 id=item["id"],
@@ -88,6 +94,11 @@ async def run_eval(kind, config, owner):
         key: mean(r["scores"][key] for r in records if key in r["scores"])
         for key in sorted({k for r in records for k in r["scores"]})
     }
+    if records:
+        latencies = sorted(r["latency_ms"] for r in records)
+        metrics.update(
+            latency_p50_ms=median(latencies), latency_p95_ms=latencies[ceil(len(latencies) * 0.95) - 1]
+        )
     ident = str(uuid4())
     result = dict(
         run_id=ident,

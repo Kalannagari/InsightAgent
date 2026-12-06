@@ -1,7 +1,7 @@
 import json
 import re
 
-NOT_FOUND = "I could not find this in the available documents or data."
+from app.domain.models import NOT_FOUND
 
 
 def issues(draft: str, evidence: list[dict]) -> list[str]:

@@ -17,6 +17,21 @@ class OllamaClient:
             "stream": False,
             "options": {"temperature": 0, "num_predict": limit},
         }
+        claims_format = prompt.startswith("Answer the question using only")
+        if claims_format:
+            claim = {
+                "type": "object",
+                "properties": {
+                    "text": {"type": "string"},
+                    "source": {"type": "integer", "minimum": 1, "maximum": len(data["evidence"])},
+                },
+                "required": ["text", "source"],
+            }
+            body["format"] = {
+                "type": "object",
+                "properties": {"claims": {"type": "array", "items": claim, "maxItems": 8}},
+                "required": ["claims"],
+            }
         if json_mode:
             schemas = {
                 "Plan a business": (
@@ -48,9 +63,13 @@ class OllamaClient:
             response = await http.post(c.ollama_url + "/api/chat", json=body)
             response.raise_for_status()
             result = response.json()
-        return result["message"]["content"], result.get("prompt_eval_count", 0) + result.get(
-            "eval_count", 0
-        )
+        content = result["message"]["content"]
+        if claims_format:
+            from app.domain.models import NOT_FOUND
+
+            claims = json.loads(content).get("claims", [])
+            content = "\n".join(f"{c['text'].rstrip('. ')} [{c['source']}]." for c in claims) or NOT_FOUND
+        return content, result.get("prompt_eval_count", 0) + result.get("eval_count", 0)
 
 
 async def embed(texts: list[str]) -> list[list[float]]:

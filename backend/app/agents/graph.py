@@ -1,3 +1,4 @@
+from app.domain.errors import BudgetExceededError as BudgetExceeded
 import asyncio
 import json
 import re
@@ -23,10 +24,6 @@ class State(TypedDict, total=False):
     revisions: int
     notes: list
     next: str
-
-
-class BudgetExceeded(Exception):
-    pass
 
 
 async def analyze(
@@ -70,9 +67,17 @@ async def analyze(
             try:
                 p = await ask("planner", dict(question=question, history=history), True)
                 if p["route"] in ("sql", "docs", "both", "direct"):
+                    route = p["route"]
+                    if (
+                        re.search(
+                            r"\b(according to|in the (?:annual report|policy|document))\b", question, re.I
+                        )
+                        and route == "sql"
+                    ):
+                        route = "docs"
                     return dict(
-                        route=p["route"],
-                        query=p.get("query") or question,
+                        route=route,
+                        query=(p.get("query") or question) if history else question,
                         preference=str(p.get("preference") or "")
                         if p["route"] == "direct"
                         and re.search(r"\b(always|remember|prefer)\b", question, re.I)
@@ -155,10 +160,23 @@ async def analyze(
         if s.get("preference") or s["draft"] == NOT_FOUND:
             return {"issues": []}
         errors = issues(s["draft"], s["evidence"])
-        if not errors and s["draft"] != exact_sql_answer(s):
+        if not errors:
             try:
                 result = await ask(
-                    "critic", dict(question=question, answer=s["draft"], evidence=s["evidence"]), True
+                    "critic",
+                    dict(
+                        question=question,
+                        answer=s["draft"],
+                        evidence=[
+                            dict(
+                                number=i,
+                                content=r.get("passage")
+                                or {"sql": r["sql"], "columns": r["columns"], "rows": r["rows"][:200]},
+                            )
+                            for i, r in enumerate(s["evidence"], 1)
+                        ],
+                    ),
+                    True,
                 )
                 if result["verdict"] != "approve":
                     errors = result.get("issues") or ["Evidence is insufficient"]

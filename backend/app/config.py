@@ -12,6 +12,11 @@ class Settings(BaseSettings):
     ollama_url: str = "http://localhost:11434"
     llm_model: str = "qwen2.5:1.5b"
     embedding_model: str = "all-minilm"
+    embedding_backend: str = "ollama"
+    sentence_model: str = "BAAI/bge-small-en-v1.5"
+    chunk_words: int = 100
+    chunk_overlap: int = 15
+    requests_per_minute: int = 240
     max_steps: int = 8
     max_tokens: int = 20000
     max_cost_usd: float = 1
