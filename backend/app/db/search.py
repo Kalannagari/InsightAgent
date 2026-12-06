@@ -1,3 +1,4 @@
+import re
 import json
 from sqlalchemy import text
 from app.db.session import engine
@@ -10,6 +11,11 @@ async def ranked(query, vector, filters, hybrid):
         if key in filters:
             prefix += f" AND {col}=:{key}"
             params[key] = filters[key]
+    if "state" in filters:
+        if not re.fullmatch("[A-Z]{2}", str(filters["state"])):
+            raise ValueError("State must be a two-letter code")
+        prefix += " AND starts_with(c.body,:review_prefix)"
+        params["review_prefix"] = "Customer review from " + filters["state"] + ":"
     async with engine().connect() as db:
         vector = await db.execute(
             text(prefix + " ORDER BY c.embedding <=> CAST(:vec AS vector),c.id LIMIT 20"), params

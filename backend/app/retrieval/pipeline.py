@@ -31,7 +31,7 @@ async def search_documents(
         prompt = Path(__file__).with_name("prompts").joinpath("rewrite.md").read_text()
         query, _ = await OllamaClient().complete(prompt, {"query": query})
     filters = filters or {}
-    if set(filters) - {"document_id", "strategy", "source"}:
+    if set(filters) - {"document_id", "strategy", "source", "state"}:
         raise ValueError("Unknown metadata filter")
     rankings = await ranked(query, (await embed([query]))[0], filters, hybrid)
     candidates = [

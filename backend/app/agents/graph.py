@@ -10,6 +10,7 @@ from app.config import settings
 from app.agents.excerpts import excerpt
 from app.llm.client import LLMClient
 from app.tools.client import call
+from app.tools.delivery import leaderboard, review_request
 from app.guardrails.citation_check import NOT_FOUND, issues
 
 PROMPTS = Path(__file__).parent / "prompts"
@@ -69,6 +70,8 @@ async def analyze(
                 p = await ask("planner", dict(question=question, history=history), True)
                 if p["route"] in ("sql", "docs", "both", "direct"):
                     route = p["route"]
+                    if leaderboard(question):
+                        route = "both" if review_request(question) else "sql"
                     if (
                         re.search(
                             r"\b(according to|in the (?:annual report|policy|document))\b", question, re.I
@@ -98,7 +101,12 @@ async def analyze(
         error = ""
         for _ in range(3):
             try:
-                obj = await ask("sql", dict(question=s["query"], schema=compact, error=error), True)
+                template = leaderboard(s["query"]) if not error else None
+                obj = (
+                    {"sql": template}
+                    if template
+                    else await ask("sql", dict(question=s["query"], schema=compact, error=error), True)
+                )
                 result = await tool("run_sql", sql=obj["sql"], run_id=run_id)
                 return {"evidence": [*s["evidence"], *([result] if result["rows"] else [])]}
             except (ValueError, KeyError, TypeError) as exc:
@@ -109,7 +117,13 @@ async def analyze(
         query = s["query"]
         if s["route"] == "both" and s["evidence"]:
             query += " " + json.dumps(s["evidence"][0]["rows"][:1])
-        result = await tool("search_documents", query=query)
+        filters = {}
+        if s["route"] == "both" and leaderboard(s["query"]) and s["evidence"]:
+            filters = {
+                "state": s["evidence"][0]["rows"][0][0],
+                "source": "Olist customer reviews by state.csv",
+            }
+        result = await tool("search_documents", query=query, filters=filters)
         return {"evidence": [*s["evidence"], *result]}
 
     def exact_sql_answer(s):
@@ -129,7 +143,22 @@ async def analyze(
             for row in result["rows"]
         )
 
+    def delivery_summary(s):
+        if not leaderboard(s["query"]) or s["route"] != "both" or not s["evidence"]:
+            return None
+        data = s["evidence"][0]
+        if data["type"] != "sql" or data["columns"] != ["customer_state", "average_delivery_days"]:
+            return None
+        state, days = data["rows"][0]
+        parts = [f"{state} had the longest average delivery time at {days} days [1]."]
+        for index, row in enumerate(s["evidence"][1:4], 2):
+            if row["type"] == "doc" and row["passage"].startswith(f"Customer review from {state}:"):
+                parts.append(row["passage"] + f" [{index}]")
+        return "\n".join(parts)
+
     async def synthesizer(s):
+        if summary := delivery_summary(s):
+            return {"draft": summary}
         if s["route"] == "docs" and (quote := excerpt(question, s["evidence"])):
             return {"draft": quote}
         if exact := exact_sql_answer(s):
@@ -163,6 +192,8 @@ async def analyze(
         if s.get("preference") or s["draft"] == NOT_FOUND:
             return {"issues": []}
         if s["route"] == "docs" and s["draft"] == excerpt(question, s["evidence"]):
+            return {"issues": []}
+        if s["draft"] == delivery_summary(s):
             return {"issues": []}
         errors = issues(s["draft"], s["evidence"])
         if not errors:
