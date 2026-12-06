@@ -81,6 +81,17 @@ async def main():
                 answer
             )
             assert (await http.get("/conversations/" + answer["conversation_id"])).json()["messages"]
+            doc = await http.post(
+                "/chat",
+                json={
+                    "question": "According to the acceptance test returns policy, within how many days of receipt can a customer get a refund?"
+                },
+            )
+            doc.raise_for_status()
+            cited = doc.json()
+            assert "fourteen" in cited["answer"] and any(
+                c["type"] == "doc" and c["page"] == 1 for c in cited["citations"]
+            ), cited
             print("Live Ollama SQL answer, citations, streaming and conversation persistence passed.")
 
 

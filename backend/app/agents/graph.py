@@ -7,6 +7,7 @@ from time import perf_counter
 from typing import TypedDict
 from langgraph.graph import StateGraph, START, END
 from app.config import settings
+from app.agents.excerpts import excerpt
 from app.llm.client import LLMClient
 from app.tools.client import call
 from app.guardrails.citation_check import NOT_FOUND, issues
@@ -129,6 +130,8 @@ async def analyze(
         )
 
     async def synthesizer(s):
+        if s["route"] == "docs" and (quote := excerpt(question, s["evidence"])):
+            return {"draft": quote}
         if exact := exact_sql_answer(s):
             return {"draft": exact}
         if s.get("preference"):
@@ -158,6 +161,8 @@ async def analyze(
 
     async def critic(s):
         if s.get("preference") or s["draft"] == NOT_FOUND:
+            return {"issues": []}
+        if s["route"] == "docs" and s["draft"] == excerpt(question, s["evidence"]):
             return {"issues": []}
         errors = issues(s["draft"], s["evidence"])
         if not errors:
