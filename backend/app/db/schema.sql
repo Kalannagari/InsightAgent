@@ -1,0 +1,11 @@
+CREATE TABLE app.documents(id uuid PRIMARY KEY, title text NOT NULL, file_hash text UNIQUE NOT NULL, strategy text, created_at timestamptz DEFAULT now());
+CREATE TABLE app.chunks(id uuid PRIMARY KEY, document_id uuid REFERENCES app.documents, ordinal int, page int, body text NOT NULL, embedding vector(384) NOT NULL, tsv tsvector GENERATED ALWAYS AS (to_tsvector('simple',body)) STORED);
+CREATE INDEX ON app.chunks USING hnsw(embedding vector_cosine_ops);
+CREATE INDEX ON app.chunks USING gin(tsv);
+CREATE TABLE app.conversations(id uuid PRIMARY KEY, owner text NOT NULL, created_at timestamptz DEFAULT now());
+CREATE TABLE app.agent_runs(id uuid PRIMARY KEY, conversation_id uuid REFERENCES app.conversations, question text, result jsonb, created_at timestamptz DEFAULT now());
+CREATE TABLE app.agent_steps(run_id uuid REFERENCES app.agent_runs, ordinal int, detail jsonb, PRIMARY KEY(run_id,ordinal));
+CREATE TABLE app.messages(id bigserial PRIMARY KEY, conversation_id uuid REFERENCES app.conversations, role text, content text);
+CREATE TABLE app.sql_queries(id uuid PRIMARY KEY, run_id uuid, sql_text text, result jsonb, error text, created_at timestamptz DEFAULT now());
+CREATE TABLE app.user_preferences(owner text PRIMARY KEY, preference text NOT NULL);
+CREATE TABLE app.eval_runs(id uuid PRIMARY KEY, detail jsonb NOT NULL);

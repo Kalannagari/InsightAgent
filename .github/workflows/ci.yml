@@ -1,0 +1,22 @@
+name: Test
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.11'}
+      - run: pip install -r requirements.txt pytest pytest-asyncio ruff mypy
+      - run: ruff check .
+      - run: mypy eval/metrics.py backend/app/retrieval/loaders.py
+      - run: pytest -q
+      - run: python scripts/setup.py && docker compose up -d --build db api mcp
+      - run: |
+          docker compose exec -T db psql -U postgres -d insight -v ON_ERROR_STOP=1 -c "CREATE TABLE shop.orders(order_id text); INSERT INTO shop.orders VALUES ('fixture');"
+          docker compose exec -T api python -m scripts.smoke
+          docker compose exec -T api python -m scripts.retrieval_smoke
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - run: npm ci && npm run build
+        working-directory: frontend

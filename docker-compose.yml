@@ -1,0 +1,55 @@
+name: insightagent
+x-app: &app
+  build:
+    context: .
+    dockerfile: backend/Dockerfile
+  env_file: .env
+  environment:
+    DATABASE_URL: postgresql+asyncpg://app_rw:${APP_PASSWORD:?}@db/insight
+    READONLY_DATABASE_URL: postgresql+asyncpg://app_ro:${READER_PASSWORD:?}@db/insight
+    OLLAMA_URL: http://ollama:11434
+    MCP_URL: http://mcp:8001/mcp
+  depends_on:
+    db: {condition: service_healthy}
+    models: {condition: service_completed_successfully}
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_DB: insight
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      APP_PASSWORD: ${APP_PASSWORD:?}
+      READER_PASSWORD: ${READER_PASSWORD:?}
+    volumes:
+      - database:/var/lib/postgresql/data
+      - ./scripts/init.sh:/docker-entrypoint-initdb.d/01-init.sh:ro
+      - ./backend/app/db/schema.sql:/schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL","pg_isready -h 127.0.0.1 -U postgres -d insight"]
+      interval: 3s
+      timeout: 3s
+      retries: 60
+  ollama:
+    image: ollama/ollama
+    volumes: [models:/root/.ollama]
+  models:
+    image: ollama/ollama
+    depends_on: [ollama]
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+    entrypoint: ["/bin/sh","-ec"]
+    command: ["until ollama list >/dev/null 2>&1; do sleep 2; done; ollama pull ${LLM_MODEL}; ollama pull ${EMBEDDING_MODEL}"]
+  api:
+    <<: *app
+    ports: ["127.0.0.1:8787:8000"]
+    volumes: [./eval:/srv/eval, ./docs:/srv/docs]
+  mcp:
+    <<: *app
+    command: ["python","-m","mcp_server.server"]
+  frontend:
+    build: ./frontend
+    ports: ["127.0.0.1:8788:80"]
+    depends_on: [api]
+volumes:
+  database:
+  models:

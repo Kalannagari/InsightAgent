@@ -1,0 +1,11 @@
+{
+  "run_id": "8710ddd9-7ad0-4574-89c4-b200b10c1441",
+  "kind": "agent",
+  "config": {
+    "mode": "multi"
+  },
+  "status": "awaiting_verified_items",
+  "verified": 0,
+  "metrics": {},
+  "items": []
+}

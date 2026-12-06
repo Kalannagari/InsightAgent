@@ -1,0 +1,19 @@
+services:
+  traces-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: langfuse
+      POSTGRES_PASSWORD: ${TRACE_DB_PASSWORD:?}
+    volumes: [trace_data:/var/lib/postgresql/data]
+  langfuse:
+    image: langfuse/langfuse:2
+    depends_on: [traces-db]
+    environment:
+      DATABASE_URL: postgresql://postgres:${TRACE_DB_PASSWORD}@traces-db/langfuse
+      NEXTAUTH_URL: http://localhost:8790
+      NEXTAUTH_SECRET: ${TRACE_SESSION_SECRET:?}
+      SALT: ${TRACE_SALT:?}
+      TELEMETRY_ENABLED: "false"
+    ports: ["127.0.0.1:8790:3000"]
+volumes:
+  trace_data:
